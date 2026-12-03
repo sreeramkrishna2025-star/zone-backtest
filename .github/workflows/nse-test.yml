@@ -1,0 +1,31 @@
+name: NSE delivery test (temporary)
+on:
+  push:
+    branches: [nse-test]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: NSE bhavcopy test
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+          { echo "runner: $(curl -s -m 10 https://api.ipify.org || echo ?)"
+            curl -s -m 20 -A "$UA" -o /dev/null -c ck.txt -w "home HTTP %{http_code}\n" https://www.nseindia.com/ || echo "home fail"
+            for i in 0 1 2 3 4 5; do
+              d=$(TZ=Asia/Kolkata date -d "-$i day" +%d%m%Y)
+              code=$(curl -s -m 60 -A "$UA" -e https://www.nseindia.com/ -b ck.txt -o "n_$d.csv" -w "%{http_code}" "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_$d.csv" || echo 000)
+              echo "$d -> HTTP $code, $(wc -l < n_$d.csv 2>/dev/null || echo 0) lines"
+              if [ "$code" = "200" ] && [ "$(wc -l < n_$d.csv)" -gt 500 ]; then
+                head -1 "n_$d.csv"; grep -m3 -E "^(RELIANCE|TECHM|TCS)," "n_$d.csv"; echo "EQ rows: $(grep -c ', EQ,' n_$d.csv)"; break
+              fi
+            done; } > nse_test_result.txt 2>&1
+          cat nse_test_result.txt
+      - name: Result save
+        run: |
+          git add nse_test_result.txt
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "NSE test result"
+          git push -q
